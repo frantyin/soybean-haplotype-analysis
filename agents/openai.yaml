@@ -1,0 +1,4 @@
+interface:
+  display_name: "Soybean Haplotype Analysis"
+  short_description: "Batch soybean haplotypes and publication figures"
+  default_prompt: "Use $soybean-haplotype-analysis to analyze soybean gene haplotypes from a phased or unphased VCF."

@@ -1,0 +1,2 @@
+gene_id,annotation_id,assembly,chromosome,start,end,strand,upstream_bp,downstream_bp,hap_start,hap_end
+Glyma.13G290100,glyma.Wm82.gnm2.ann1.Glyma.13G290100,Wm82.a2.v1,glyma.Wm82.gnm2.Gm13,39027688,39031543,+,50000,50000,,
