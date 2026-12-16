@@ -154,8 +154,10 @@ fi
 
 mkdir -p "$OUTPUT"
 PARAMETERS_JSON=$(python3 -c 'import json,sys; print(json.dumps({"assembly":sys.argv[1],"maf":float(sys.argv[2]),"max_site_missing":float(sys.argv[3]),"hap_flank_bp":int(sys.argv[4]),"threads":int(sys.argv[5]),"jobs":int(sys.argv[6]),"gff3":sys.argv[7] or None,"gff3_assembly":sys.argv[8] or None,"population_map":sys.argv[9] or None},sort_keys=True))' "$ASSEMBLY" "$MAF" "$MAX_SITE_MISSING" "$HAP_FLANK_BP" "$THREADS" "$JOBS" "$GFF3" "$GFF3_ASSEMBLY" "$POPULATION_MAP")
-FINGERPRINT=$(python3 "$SCRIPT_DIR/run_state.py" fingerprint \
-  --input "$VCF" --input "$GENE_LIST" --parameters-json "$PARAMETERS_JSON")
+fingerprint_args=(--vcf "$VCF" --input "$GENE_LIST" --parameters-json "$PARAMETERS_JSON")
+if [[ -n $GFF3 ]]; then fingerprint_args+=(--gff3 "$GFF3"); fi
+if [[ -n $POPULATION_MAP ]]; then fingerprint_args+=(--population-map "$POPULATION_MAP"); fi
+FINGERPRINT=$(python3 "$SCRIPT_DIR/run_state.py" fingerprint "${fingerprint_args[@]}")
 python3 "$SCRIPT_DIR/run_state.py" write-batch-manifest \
   --validated-manifest "$TMP_DIR/validated_manifest.json" \
   --vcf "$VCF" --gene-list "$GENE_LIST" \

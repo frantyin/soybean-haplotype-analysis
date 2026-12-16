@@ -2,15 +2,21 @@
 
 A gene-centered batch workflow for soybean population genomics. Starting from an indexed VCF and verified gene coordinates, it produces phased chromosome haplotypes, individual diplotypes, and local linkage disequilibrium (LD) summaries. Each locus records the inputs, commands, software versions, and status behind its results.
 
-## Try the checks without a research dataset
+## Try the workflow without a research dataset
 
-The following tests use small synthetic fixtures and cover genotype parsing, haplotype counting, manifest validation, and result tracking. They require Python 3 but no VCF or plant samples.
+Use the [synthetic one-gene example](examples/synthetic/README.md) to check the difference between chromosome-level haplotype counts and sample-level diplotypes. The quick check uses the real extractor with invented inputs and requires only Bash, Python 3, and standard shell utilities:
 
 ```bash
-PYTHONPATH=tests python3 -m unittest test_haplotypes test_manifest test_run_state test_skill_contract
+bash examples/synthetic/quick_check.sh
 ```
 
-The separate pipeline and plotting tests are written for a Windows host with WSL2 and the relevant bioinformatics dependencies installed.
+To run the test suite from Linux or WSL:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Core tests use small fixtures. Integration tests build an indexed synthetic VCF and exercise the real pipeline and plotting tools when the required commands are installed. Tests report a skip when a required command is missing.
 
 ## Analyze your own VCF
 

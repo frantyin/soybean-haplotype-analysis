@@ -33,3 +33,5 @@ Use `pegas::mjn()` first. Median vectors are inferred nodes and must be visually
 - `unavailable`: the data do not support that component; this is not evidence of absence.
 
 Resume only when input/parameter fingerprints match and core QC/haplotype components are verified. Optional population unavailability may leave the overall status at `warning` without invalidating the core result.
+
+For `--resume`, the fingerprint covers the VCF, gene manifest, adjacent existing CSI/TBI files, supplied GFF3 and population map, and the recorded run parameters. Changing any of these inputs invalidates reuse, even if the filename stays the same. Older results may not match the updated fingerprint. If reuse is refused, choose a new output directory to preserve the old results; use `--force` only when you intend to replace them.

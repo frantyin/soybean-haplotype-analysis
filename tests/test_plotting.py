@@ -1,5 +1,6 @@
 import csv
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -8,11 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLOTTER = ROOT / "scripts" / "plot_publication.R"
-
-
-def wsl_path(path: Path) -> str:
-    text = str(path.resolve())
-    return f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
 
 
 def write_tsv(path: Path, fields, rows):
@@ -87,21 +83,21 @@ class PublicationPlotTests(unittest.TestCase):
         return gene
 
     def test_renders_composite_and_individual_panels_in_all_formats(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        rscript = shutil.which("Rscript")
+        if rscript is None:
+            self.skipTest("Rscript is required to render publication figures")
+        with tempfile.TemporaryDirectory(prefix="soyhap test ") as tmp:
             gene = self.make_fixture(Path(tmp))
-            command = (
-                "conda activate soy-hap && "
-                f"Rscript '{wsl_path(PLOTTER)}' --gene-dir '{wsl_path(gene)}' "
-                "--gene-id Glyma.13G290100 --annotation-id ann.Glyma.13G290100 "
-                "--gene-start 105 --gene-end 140 --strand + --ld-start 90 --ld-end 160 --dpi 72"
-            )
             result = subprocess.run(
-                ["wsl.exe", "-e", "bash", "-ic", command],
+                [rscript, str(PLOTTER), "--gene-dir", str(gene),
+                 "--gene-id", "Glyma.13G290100", "--annotation-id", "ann.Glyma.13G290100",
+                 "--gene-start", "105", "--gene-end", "140", "--strand", "+",
+                 "--ld-start", "90", "--ld-end", "160", "--dpi", "72"],
                 capture_output=True,
                 text=True,
                 timeout=120,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             figures = gene / "05_figures"
             expected = (
                 "figure_main",

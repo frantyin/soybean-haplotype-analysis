@@ -1,3 +1,5 @@
+import os
+import shutil
 import subprocess
 import tempfile
 import json
@@ -9,20 +11,54 @@ ROOT = Path(__file__).resolve().parents[1]
 PIPELINE = ROOT / "scripts" / "run_haplotype_batch.sh"
 
 
-def wsl_path(path: Path) -> str:
-    text = str(path.resolve())
-    drive = text[0].lower()
-    return f"/mnt/{drive}/" + text[3:].replace("\\", "/")
-
-
 class PipelineContractTests(unittest.TestCase):
-    def test_pipeline_help_exposes_approved_public_flags(self):
+    def require_commands(self, *commands):
+        missing = [name for name in commands if shutil.which(name) is None]
+        if missing:
+            self.skipTest("Run in Linux/WSL with required commands: " + ", ".join(missing))
+
+    def run_checked(self, command, *, timeout=120):
         result = subprocess.run(
-            ["wsl.exe", "-e", "bash", wsl_path(PIPELINE), "--help"],
+            command,
             capture_output=True,
             text=True,
+            timeout=timeout,
+            env={**os.environ, "SOYHAP_PLOT_DPI": "72"},
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def make_vcf(self, directory):
+        source = directory / "synthetic.vcf"
+        vcf = directory / "synthetic.vcf.gz"
+        contig = "glyma.Wm82.gnm2.Gm13"
+        source.write_text(
+            "##fileformat=VCFv4.2\n"
+            f"##contig=<ID={contig},length=50000000>\n"
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\tS3\tS4\n"
+            f"{contig}\t39024000\tv0\tT\tC\t.\tPASS\t.\tGT\t0|0\t0|1\t1|1\t0|0\n"
+            f"{contig}\t39027800\tv1\tA\tG\t.\tPASS\t.\tGT\t0|0\t0|1\t1|1\t0|0\n"
+            f"{contig}\t39028000\tv2\tC\tT\t.\tPASS\t.\tGT\t0|0\t0|1\t0|1\t1|1\n",
+            encoding="utf-8",
+        )
+        self.run_checked(["bcftools", "view", "-Oz", "-o", str(vcf), str(source)])
+        self.run_checked(["bcftools", "index", str(vcf)])
+        return vcf
+
+    def pipeline(self, manifest, vcf, output, *flags, timeout=120):
+        return self.run_checked(
+            ["bash", str(PIPELINE), "--gene-list", str(manifest), "--vcf", str(vcf),
+             "--assembly", "Wm82.a2.v1", "--output", str(output), *flags],
+            timeout=timeout,
+        )
+
+    def require_full_pipeline(self):
+        self.require_commands("bash", "python3", "bcftools", "plink", "java", "Rscript", "R", "flock")
+
+    def test_pipeline_help_exposes_approved_public_flags(self):
+        self.require_commands("bash")
+        result = self.run_checked(["bash", str(PIPELINE), "--help"])
         for flag in (
             "--gene-list",
             "--vcf",
@@ -42,49 +78,25 @@ class PipelineContractTests(unittest.TestCase):
         ):
             self.assertIn(flag, result.stdout)
 
-    def test_dry_run_validates_real_vcf_and_reports_both_scales(self):
+    def test_dry_run_validates_indexed_vcf_and_reports_both_scales(self):
+        self.require_commands("bash", "python3", "bcftools")
         manifest = ROOT / "assets" / "gene-list-template.csv"
-        vcf = Path(
-            r"D:\Workspace\Projects\soybean-haplotype\data\Glyma13G290100_wide.vcf.gz"
-        )
-        command = (
-            "conda activate soy-hap && "
-            f"bash '{wsl_path(PIPELINE)}' "
-            f"--gene-list '{wsl_path(manifest)}' "
-            f"--vcf '{wsl_path(vcf)}' --assembly Wm82.a2.v1 "
-            "--output /tmp/soyhap-dry-run --dry-run"
-        )
-        result = subprocess.run(
-            ["wsl.exe", "-e", "bash", "-ic", command],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory(prefix="soyhap test ") as tmp:
+            directory = Path(tmp)
+            output = directory / "results"
+            result = self.pipeline(manifest, self.make_vcf(directory), output, "--dry-run")
+            self.assertFalse(output.exists())
         self.assertIn("Glyma.13G290100", result.stdout)
         self.assertIn("LD=glyma.Wm82.gnm2.Gm13:38977688-39081543", result.stdout)
         self.assertIn("HAP=glyma.Wm82.gnm2.Gm13:39025688-39033543", result.stdout)
 
     def test_core_pipeline_runs_on_existing_phased_vcf(self):
+        self.require_full_pipeline()
         manifest = ROOT / "assets" / "gene-list-template.csv"
-        vcf = Path(
-            r"D:\Workspace\Projects\soybean-haplotype\output\01_qc\cleaned_phased.vcf.gz"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / "results"
-            command = (
-                "conda activate soy-hap && SOYHAP_PLOT_DPI=72 "
-                f"bash '{wsl_path(PIPELINE)}' "
-                f"--gene-list '{wsl_path(manifest)}' "
-                f"--vcf '{wsl_path(vcf)}' --assembly Wm82.a2.v1 "
-                f"--output '{wsl_path(output)}' --threads 2"
-            )
-            result = subprocess.run(
-                ["wsl.exe", "-e", "bash", "-ic", command],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory(prefix="soyhap test ") as tmp:
+            directory = Path(tmp)
+            output = directory / "results"
+            self.pipeline(manifest, self.make_vcf(directory), output, "--threads", "2")
             gene = output / "Glyma.13G290100"
             status = json.loads((gene / "status.json").read_text())
             run_manifest = json.loads((gene / "run_manifest.json").read_text())
@@ -99,13 +111,14 @@ class PipelineContractTests(unittest.TestCase):
         self.assertIn(status["overall_status"], {"verified", "warning"})
         self.assertEqual(run_manifest["coordinate_system"], "1-based-inclusive")
         self.assertTrue(run_manifest["fingerprint"])
-        self.assertEqual(hap_summary["sample_count"], 1007)
+        self.assertEqual(hap_summary["sample_count"], 4)
         self.assertEqual(hap_summary["variant_count"], 2)
         self.assertIn("Glyma.13G290100", batch)
         self.assertIn("R2", ld_header)
         self.assertIn(plot_status["network_algorithm"], {"mjn", "haploNet", "fallback"})
 
     def test_jobs_two_processes_two_gene_rows_without_summary_corruption(self):
+        self.require_full_pipeline()
         source_manifest = (ROOT / "assets" / "gene-list-template.csv").read_text()
         second = source_manifest.splitlines()[1].replace(
             "Glyma.13G290100", "Glyma.13G290100_rep", 1
@@ -114,27 +127,12 @@ class PipelineContractTests(unittest.TestCase):
             "glyma.Wm82.gnm2.ann1.Glyma.13G290100_rep",
             1,
         )
-        vcf = Path(
-            r"D:\Workspace\Projects\soybean-haplotype\output\01_qc\cleaned_phased.vcf.gz"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(prefix="soyhap test ") as tmp:
             root = Path(tmp)
             manifest = root / "genes.csv"
-            manifest.write_text(source_manifest.rstrip() + "\n" + second + "\n")
+            manifest.write_text(source_manifest.rstrip() + "\n" + second + "\n", encoding="utf-8")
             output = root / "results"
-            command = (
-                "conda activate soy-hap && SOYHAP_PLOT_DPI=72 "
-                f"bash '{wsl_path(PIPELINE)}' --gene-list '{wsl_path(manifest)}' "
-                f"--vcf '{wsl_path(vcf)}' --assembly Wm82.a2.v1 "
-                f"--output '{wsl_path(output)}' --threads 1 --jobs 2"
-            )
-            result = subprocess.run(
-                ["wsl.exe", "-e", "bash", "-ic", command],
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.pipeline(manifest, self.make_vcf(root), output, "--threads", "1", "--jobs", "2", timeout=180)
             rows = (output / "batch_summary.tsv").read_text().splitlines()
             self.assertEqual(len(rows), 3)
             self.assertTrue((output / "Glyma.13G290100" / "status.json").exists())

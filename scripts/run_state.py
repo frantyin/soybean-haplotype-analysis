@@ -79,6 +79,9 @@ def main(argv=None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     fingerprint_parser = subparsers.add_parser("fingerprint")
     fingerprint_parser.add_argument("--input", action="append", required=True)
+    fingerprint_parser.add_argument("--vcf", type=Path)
+    fingerprint_parser.add_argument("--gff3", type=Path)
+    fingerprint_parser.add_argument("--population-map", type=Path)
     fingerprint_parser.add_argument("--parameters-json", required=True)
     resume_parser = subparsers.add_parser("can-resume")
     resume_parser.add_argument("--state", required=True, type=Path)
@@ -106,7 +109,17 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "fingerprint":
-        print(build_fingerprint(args.input, json.loads(args.parameters_json)))
+        paths = list(args.input)
+        if args.vcf is not None:
+            paths.insert(0, args.vcf)
+            # Check the sidecars beside the path passed to bcftools, including
+            # when the VCF path is a symlink. Both index formats can coexist.
+            for suffix in (".csi", ".tbi"):
+                sidecar = Path(f"{args.vcf}{suffix}")
+                if sidecar.is_file():
+                    paths.append(sidecar)
+        paths.extend(path for path in (args.gff3, args.population_map) if path is not None)
+        print(build_fingerprint(paths, json.loads(args.parameters_json)))
         return 0
     if args.command == "can-resume":
         if not args.state.exists():

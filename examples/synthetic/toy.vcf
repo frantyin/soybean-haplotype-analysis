@@ -1,0 +1,8 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=10000>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Toy01	Toy02	Toy03	Toy04
+1	95	toyLD	C	T	.	PASS	.	GT	0|0	0|1	1|1	0|1
+1	110	toyA	A	G	.	PASS	.	GT	0|0	0|1	1|1	0|0
+1	120	toyMissing	G	A	.	PASS	.	GT	.|.	0|1	1|1	0|0
+1	130	toyB	C	T	.	PASS	.	GT	0|0	0|1	1|1	1|1
