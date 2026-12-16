@@ -117,6 +117,45 @@ class PipelineContractTests(unittest.TestCase):
         self.assertIn("R2", ld_header)
         self.assertIn(plot_status["network_algorithm"], {"mjn", "haploNet", "fallback"})
 
+    def test_refused_resume_preserves_existing_batch_and_gene_outputs(self):
+        self.require_full_pipeline()
+        manifest = ROOT / "assets" / "gene-list-template.csv"
+        with tempfile.TemporaryDirectory(prefix="soyhap test ") as tmp:
+            root = Path(tmp)
+            vcf = self.make_vcf(root)
+            output = root / "results"
+            populations = root / "populations.tsv"
+            populations.write_text(
+                "sample_id\tpopulation\nS1\tWild\nS2\tWild\nS3\tCultivated\nS4\tCultivated\n",
+                encoding="utf-8",
+            )
+            args = ["--threads", "1", "--population-map", str(populations)]
+            self.pipeline(manifest, vcf, output, *args)
+            resumed = self.pipeline(manifest, vcf, output, *args, "--resume")
+            self.assertIn("resume: verified matching result", resumed.stdout)
+            before = {
+                p.relative_to(output): p.read_bytes()
+                for p in output.rglob("*") if p.is_file()
+            }
+            populations.write_text(
+                populations.read_text(encoding="utf-8").replace("S2\tWild", "S2\tCultivated"),
+                encoding="utf-8",
+            )
+            refused = subprocess.run(
+                ["bash", str(PIPELINE), "--gene-list", str(manifest), "--vcf", str(vcf),
+                 "--assembly", "Wm82.a2.v1", "--output", str(output), *args, "--resume"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("existing output does not match", refused.stderr)
+            after = {
+                p.relative_to(output): p.read_bytes()
+                for p in output.rglob("*") if p.is_file()
+            }
+            self.assertEqual(before, after)
+
     def test_jobs_two_processes_two_gene_rows_without_summary_corruption(self):
         self.require_full_pipeline()
         source_manifest = (ROOT / "assets" / "gene-list-template.csv").read_text()

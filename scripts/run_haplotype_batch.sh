@@ -158,6 +158,20 @@ fingerprint_args=(--vcf "$VCF" --input "$GENE_LIST" --parameters-json "$PARAMETE
 if [[ -n $GFF3 ]]; then fingerprint_args+=(--gff3 "$GFF3"); fi
 if [[ -n $POPULATION_MAP ]]; then fingerprint_args+=(--population-map "$POPULATION_MAP"); fi
 FINGERPRINT=$(python3 "$SCRIPT_DIR/run_state.py" fingerprint "${fingerprint_args[@]}")
+# Check every existing gene before replacing batch metadata or starting workers.
+if [[ $FORCE != true ]]; then
+  while IFS=$'\t' read -r gene_id _; do
+    gene_dir="$OUTPUT/$gene_id"
+    [[ -d $gene_dir ]] || continue
+    if [[ $RESUME == true ]] && python3 "$SCRIPT_DIR/run_state.py" can-resume \
+      --state "$gene_dir/status.json" --fingerprint "$FINGERPRINT"; then
+      continue
+    fi
+    echo "[$gene_id] existing output does not match a requested, verified resume; use --resume with matching inputs, a new --output directory, or --force" >&2
+    exit 1
+  done < <(tail -n +2 "$TMP_DIR/validated_manifest.tsv")
+fi
+
 python3 "$SCRIPT_DIR/run_state.py" write-batch-manifest \
   --validated-manifest "$TMP_DIR/validated_manifest.json" \
   --vcf "$VCF" --gene-list "$GENE_LIST" \
